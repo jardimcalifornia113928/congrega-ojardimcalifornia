@@ -12,6 +12,7 @@ import {
   HeartHandshake,
   Loader2,
   MessageCircle,
+  Pencil,
   Plus,
   Printer,
   Receipt,
@@ -140,7 +141,11 @@ const loginMatchesPublisher = (login: LoginLike, publisher: Publisher): boolean 
 const findPublisherLogin = (publisher: Publisher, users: UserData[]): UserData | undefined =>
   users.find((u) => loginMatchesPublisher(u, publisher));
 
-/** Converte "1.234,56", "1234.56" ou "1234" em número. */
+/**
+ * Converte "1.234,56", "1234.56" ou "1234" em número.
+ * Ponto sozinho pode ser milhar ("1.320") ou decimal ("1320.50"): só é decimal
+ * quando sobram uma ou duas casas depois dele.
+ */
 const parseMoney = (raw: string): number => {
   const value = String(raw ?? '').trim();
   if (!value) return NaN;
@@ -158,28 +163,35 @@ const parseMoney = (raw: string): number => {
       decimals === 3
         ? digits.replace(/,/g, '')
         : digits.replace(',', '.');
+  } else if (lastDot >= 0) {
+    const decimals = digits.length - lastDot - 1;
+    if (decimals === 3 || decimals === 0) digits = digits.replace(/\./g, '');
   }
   const number = Number(digits);
   return Number.isFinite(number) ? number : NaN;
 };
 
-/** Máscara de reais para o campo de valor: 1234,5 => 1.234,5. */
+/**
+ * Máscara de reais para o campo de valor: 1234,5 => 1.234,5.
+ * O ponto digitado depois do milhar não vira decimal: só existe decimal quando
+ * sobram uma ou duas casas depois do último separador (`1.320,5`), ou quando o
+ * usuário acabou de digitar o próprio separador (`1.320,`).
+ */
 const formatMoneyInput = (raw: string): string => {
   const value = String(raw ?? '').replace(/[^\d,.]/g, '');
   if (!value) return '';
   const separator = Math.max(value.lastIndexOf(','), value.lastIndexOf('.'));
-  const hasSeparator = separator >= 0;
-  const integer = (hasSeparator ? value.slice(0, separator) : value)
+  const trailing = separator >= 0 ? value.slice(separator + 1).replace(/\D/g, '') : '';
+  const decimalChars = /[.,]$/.test(value) ? 0 : trailing.length;
+  const hasDecimal = separator >= 0 && decimalChars > 0 && decimalChars <= 2;
+  const integer = (hasDecimal ? value.slice(0, separator) : value)
     .replace(/\D/g, '')
     .replace(/^0+(?=\d)/, '');
-  const decimals = hasSeparator
-    ? value
-        .slice(separator + 1)
-        .replace(/\D/g, '')
-        .slice(0, 2)
-    : '';
+  const decimals = hasDecimal ? trailing.slice(0, 2) : '';
   const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return hasSeparator ? `${grouped},${decimals}` : grouped;
+  if (hasDecimal) return `${grouped},${decimals}`;
+  // Separador recém-digitado (ainda sem casas): mantém para o usuário continuar.
+  return /[.,]$/.test(value) ? `${grouped},` : grouped;
 };
 
 /** Único login com permissão para apagar um arranjo inteiro. */
@@ -415,6 +427,9 @@ export function BusArrangementView() {
   const [reactivateTarget, setReactivateTarget] = useState<BusParticipant | null>(null);
 
   const [depositOpen, setDepositOpen] = useState(false);
+  const [depositEdit, setDepositEdit] = useState<{ id: string; receiptNo: string; amount: string } | null>(
+    null,
+  );
   const [depForm, setDepForm] = useState<{ bankRef: string; photo: string; processing: boolean }>({
     bankRef: '',
     photo: '',
@@ -1652,6 +1667,33 @@ export function BusArrangementView() {
     }
   };
 
+  /**
+   * Corrige o valor de um depósito já emitido (ex.: lançamento de teste que
+   * inflou o valor). O recibo DEP mantém o número; só o valor muda.
+   */
+  const saveDepositAmount = async () => {
+    if (!depositEdit) return;
+    const amount = parseMoney(depositEdit.amount);
+    if (!Number.isFinite(amount) || amount < 0) {
+      toast.error('Informe um valor válido para o depósito.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateDoc(doc(db, 'bus_deposits', depositEdit.id), {
+        amount: Math.round(amount * 100) / 100,
+        updatedAt: new Date().toISOString(),
+      });
+      setDepositEdit(null);
+      toast.success('Valor do depósito corrigido.');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, 'bus_deposits');
+      toast.error('Não foi possível corrigir o depósito.', { duration: 8000 });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const viewPhoto = async (depositId: string) => {
     try {
       const snap = await getDoc(doc(db, 'bus_deposits', depositId, 'photo', 'receipt'));
@@ -2414,6 +2456,34 @@ export function BusArrangementView() {
                           <FileImage className="h-3.5 w-3.5" />
                         </span>
                       )}
+                      {entry.kind === 'DEP' && entry.depositId && canEdit && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          title="Corrigir valor do depósito"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDepositEdit({
+                              id: entry.depositId!,
+                              receiptNo: entry.receiptNo,
+                              amount: formatMoneyInput(String(entry.amount ?? 0)),
+                            });
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.stopPropagation();
+                              setDepositEdit({
+                                id: entry.depositId!,
+                                receiptNo: entry.receiptNo,
+                                amount: formatMoneyInput(String(entry.amount ?? 0)),
+                              });
+                            }
+                          }}
+                          className="text-[#F59E0B] hover:text-[#FBBF24]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </span>
+                      )}
                       {entry.kind === 'DON' && entry.donationId && !entry.canceled && canEdit && (
                         <span
                           role="button"
@@ -3089,6 +3159,59 @@ export function BusArrangementView() {
               className="h-9 bg-[#0EA5E9] text-xs font-bold text-white hover:bg-[#0284C7]"
             >
               Reativar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ===== Diálogo: corrigir valor do depósito ===== */}
+      <Dialog open={Boolean(depositEdit)} onOpenChange={(open) => !open && setDepositEdit(null)}>
+        <DialogContent className="bg-[#0F172A] sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="text-white">Corrigir valor do depósito</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-[11px] leading-relaxed text-[#94A3B8]">
+              Recibo <span className="font-bold text-white">{depositEdit?.receiptNo}</span>. O número do
+              recibo não muda; só o valor que conta no caixa e no total depositado. Use quando o
+              depósito saiu maior por causa de lançamento de teste.
+            </p>
+            <div>
+              <Label className="text-[10px] font-bold uppercase tracking-widest text-[#64748B]">
+                Valor depositado (R$)
+              </Label>
+              <Input
+                value={depositEdit?.amount ?? ''}
+                onChange={(e) =>
+                  setDepositEdit((prev) =>
+                    prev ? { ...prev, amount: formatMoneyInput(e.target.value) } : prev,
+                  )
+                }
+                inputMode="decimal"
+                className="mt-1 border-[#1E293B] bg-[#0B1220] text-xs text-white"
+              />
+            </div>
+            <p className="text-[10px] text-[#64748B]">
+              Em mãos de quem depositou hoje:{' '}
+              <span className="font-bold text-[#0EA5E9]">
+                {formatBRL(hands.find((h) => h.id === selected?.depositorId)?.amount ?? 0)}
+              </span>
+            </p>
+          </div>
+          <DialogFooter className="border-[#1E293B] bg-transparent">
+            <Button
+              variant="outline"
+              onClick={() => setDepositEdit(null)}
+              className="h-9 border-[#1E293B] text-xs font-bold text-[#94A3B8]"
+            >
+              Cancelar
+            </Button>
+            <Button
+              onClick={saveDepositAmount}
+              disabled={saving}
+              className="h-9 bg-[#0EA5E9] text-xs font-bold text-white hover:bg-[#0284C7]"
+            >
+              Salvar valor
             </Button>
           </DialogFooter>
         </DialogContent>
