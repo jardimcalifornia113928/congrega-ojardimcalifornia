@@ -208,6 +208,8 @@ export interface BusTransfer {
   receiptNo: string;
   authCode: string;
   coveredPayments: string[];
+  /** Repasse cancelado (teste/erro): recibo fica no histórico, mas não move mais o caixa. */
+  canceled?: BusCancelMark;
 }
 
 export interface BusArrangement {

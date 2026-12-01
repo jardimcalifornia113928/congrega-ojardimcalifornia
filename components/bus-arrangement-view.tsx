@@ -409,6 +409,7 @@ export function BusArrangementView() {
     donorName: string;
   }>({ amount: '', method: 'dinheiro', receivedById: '', donorName: '' });
   const [donationToRemove, setDonationToRemove] = useState<string | null>(null);
+  const [transferToCancel, setTransferToCancel] = useState<string | null>(null);
 
   const [desistTarget, setDesistTarget] = useState<BusParticipant | null>(null);
   const [reactivateTarget, setReactivateTarget] = useState<BusParticipant | null>(null);
@@ -1320,6 +1321,36 @@ export function BusArrangementView() {
   };
 
   /**
+   * Cancela um repasse de teste/erro: o valor volta para quem entregou, sai de
+   * quem recebeu e os recibos cobertos voltam a ficar disponíveis. O recibo REP
+   * continua no histórico, riscado.
+   */
+  const cancelTransfer = async (transferId: string) => {
+    if (!selected || !canEdit) return;
+    const transfer = (selected.transfers ?? []).find((t) => t.id === transferId);
+    if (!transfer || transfer.canceled) return;
+    const nextTransfers = (selected.transfers ?? []).map((t) =>
+      t.id === transferId
+        ? {
+            ...t,
+            canceled: {
+              at: new Date().toISOString(),
+              reason: 'Repasse cancelado (teste ou valor incorreto)',
+              byName: user?.displayName || 'Responsável',
+            },
+          }
+        : t,
+    );
+    try {
+      await saveArrangement({ transfers: nextTransfers });
+      setTransferToCancel(null);
+      toast.success('Repasse cancelado. O valor voltou para quem entregou.');
+    } catch {
+      // saveArrangement já exibiu o motivo da falha.
+    }
+  };
+
+  /**
    * Cancelamento lógico do recebimento: o recibo continua no histórico (com
    * número reservado), mas deixa de contar no total pago, no saldo e no caixa.
    */
@@ -1483,7 +1514,12 @@ export function BusArrangementView() {
     }
     const toName = receiverName(toId) || selected.depositorName || 'Depositante';
 
-    const alreadyCovered = new Set((selected.transfers ?? []).flatMap((t) => t.coveredPayments ?? []));
+    // Recibos cobertos por repasse cancelado voltam a ficar disponíveis.
+    const alreadyCovered = new Set(
+      (selected.transfers ?? [])
+        .filter((t) => !t.canceled)
+        .flatMap((t) => t.coveredPayments ?? []),
+    );
     const coveredPayments = [
       ...participants.flatMap((p) => p.payments ?? []),
       ...(selected.donations ?? []),
@@ -1686,6 +1722,7 @@ export function BusArrangementView() {
         amount: transfer.amount,
         person: `${displayPerson(transfer.fromName, transfer.fromId)} → ${displayPerson(transfer.toName, transfer.toId)}`,
         transferId: transfer.id,
+        canceled: Boolean(transfer.canceled),
       });
     });
 
@@ -1759,6 +1796,9 @@ export function BusArrangementView() {
           fromName: transfer.fromName,
           toName: transfer.toName,
           coveredCount: (transfer.coveredPayments ?? []).length,
+          note: transfer.canceled
+            ? 'RECIBO CANCELADO - repasse de teste/erro, valor devolvido a quem entregou.'
+            : undefined,
         }),
       );
       return;
@@ -2394,6 +2434,26 @@ export function BusArrangementView() {
                           <Trash2 className="h-3.5 w-3.5" />
                         </span>
                       )}
+                      {entry.kind === 'REP' && entry.transferId && !entry.canceled && canEdit && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          title="Cancelar repasse (teste ou valor incorreto)"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setTransferToCancel(entry.transferId!);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.stopPropagation();
+                              setTransferToCancel(entry.transferId!);
+                            }
+                          }}
+                          className="text-red-400 hover:text-red-300"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </span>
+                      )}
                       <Printer className="h-3.5 w-3.5 text-[#64748B]" />
                     </div>
                   </button>
@@ -2812,6 +2872,39 @@ export function BusArrangementView() {
             </Button>
             <Button
               onClick={() => removeDonation(donationToRemove!)}
+              disabled={saving}
+              className="h-9 bg-red-600 text-xs font-bold text-white hover:bg-red-700"
+            >
+              Confirmar cancelamento
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ===== Diálogo: cancelar repasse ===== */}
+      <Dialog
+        open={Boolean(transferToCancel)}
+        onOpenChange={(open) => !open && setTransferToCancel(null)}
+      >
+        <DialogContent className="bg-[#0F172A] sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="text-white">Cancelar repasse?</DialogTitle>
+          </DialogHeader>
+          <p className="text-xs leading-relaxed text-[#94A3B8]">
+            O valor volta para quem entregou e sai de quem recebeu. Os recibos cobertos por
+            este repasse ficam liberados para um novo repasse. O recibo REP continua no
+            histórico, riscado e com a observação “RECIBO CANCELADO”.
+          </p>
+          <DialogFooter className="border-[#1E293B] bg-transparent">
+            <Button
+              variant="outline"
+              onClick={() => setTransferToCancel(null)}
+              className="h-9 border-[#1E293B] text-xs font-bold text-[#94A3B8]"
+            >
+              Voltar
+            </Button>
+            <Button
+              onClick={() => cancelTransfer(transferToCancel!)}
               disabled={saving}
               className="h-9 bg-red-600 text-xs font-bold text-white hover:bg-red-700"
             >

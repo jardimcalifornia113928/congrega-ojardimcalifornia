@@ -181,6 +181,7 @@ export const computeHands = (
   });
 
   (arrangement.transfers ?? []).forEach((transfer) => {
+    if (transfer.canceled) return;
     const from = ensure(transfer.fromId, transfer.fromName);
     const to = ensure(transfer.toId, transfer.toName);
     if (from) from.amount = round2(from.amount - (transfer.amount || 0));

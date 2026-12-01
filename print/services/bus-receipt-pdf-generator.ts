@@ -289,6 +289,7 @@ export async function generateBusReceiptPDF(data: BusReceiptData): Promise<Uint8
     details.push(['Valor repassado', formatBRL(data.amount)]);
     details.push(['Recibos cobertos', String(data.coveredCount ?? 0)]);
     details.push(['Saldo em mãos do entregador', formatBRL(0)]);
+    if (data.note) details.push(['Observação', data.note]);
   } else if (data.kind === 'DEP') {
     details.push(['Depositado por', data.depositedByName || '-']);
     details.push(['Valor', formatBRL(data.amount)]);
