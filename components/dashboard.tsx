@@ -8,11 +8,11 @@ import {
   BookOpen,
   AlertCircle,
   Loader2,
-  MessageSquare
+  MessageSquare,
+  ArrowUpRight
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/components/auth-provider';
 import { db } from '@/lib/firebase';
@@ -20,7 +20,7 @@ import { collection, onSnapshot, query, doc, getDoc, getDocs, setDoc, updateDoc,
 import { toast } from 'sonner';
 
 interface DashboardProps {
-  onNavigate: (tab: string) => void;
+  onNavigate: (tab: string, options?: { groupId?: string }) => void;
 }
 
 interface PublisherSummary {
@@ -171,7 +171,8 @@ export function Dashboard({ onNavigate }: DashboardProps) {
               regPioneerReports++;
               regPioneerHours += horas;
               regPioneerStudies += estudos;
-            } else if (p.pioneerType === 'auxiliar') {
+            } else if (p.pioneerType === 'auxiliar' || entry.auxiliar) {
+              // Auxiliar do mês: vale o marcado no relatório de campo, não só o perfil.
               auxPioneerReports++;
               auxPioneerHours += horas;
               auxPioneerStudies += estudos;
@@ -344,7 +345,8 @@ export function Dashboard({ onNavigate }: DashboardProps) {
             totalHours += horas;
             if (p.pioneerType === 'regular') {
               regReports++; regHours += horas; regStudies += estudos;
-            } else if (p.pioneerType === 'auxiliar') {
+            } else if (p.pioneerType === 'auxiliar' || entry.auxiliar) {
+              // Mesmo critério do mês atual: auxiliar marcado no relatório conta.
               auxReports++; auxHours += horas; auxStudies += estudos;
             } else {
               pubStudies += estudos;
@@ -442,52 +444,36 @@ export function Dashboard({ onNavigate }: DashboardProps) {
 
   const activePublishers = publishers.filter(p => p.status === 'ativo');
   const ungroupedIds = groups.map(g => g.id);
-  const publishersByGroup = groups.map(group => ({
-    group,
-    publishers: activePublishers.filter(p => p.groupId === group.id && missingReports.has(p.id)),
-  }));
-  const ungroupedMissing = activePublishers.filter(p => (!p.groupId || !ungroupedIds.includes(p.groupId)) && missingReports.has(p.id));
-  const [checkingIn, setCheckingIn] = useState<Set<string>>(new Set());
-
-  const handleQuickCheckin = useCallback(async (publisherId: string) => {
-    if (!user) return;
-    setCheckingIn(prev => new Set(prev).add(publisherId));
-    try {
-      const docRef = doc(db, 'field_reports', selectedMonthId);
-      const docSnap = await getDoc(docRef);
-      const existingData = docSnap.exists() ? docSnap.data() : {};
-      const reports = existingData.reports || {};
-      reports[publisherId] = { participou: true, estudos: '', auxiliar: false, horas: '', observacao: '' };
-      const [y, m] = selectedMonthId.split('-').map(Number);
-      await setDoc(docRef, {
-        ...existingData,
-        reports,
-        month: m - 1,
-        year: y,
-        updatedAt: new Date().toISOString(),
-      }, { merge: true });
-      setMissingReports(prev => {
-        const next = new Set(prev);
-        next.delete(publisherId);
-        return next;
-      });
-      const pub = publishers.find(p => p.id === publisherId);
-      if (pub?.pioneerType === 'regular') {
-        toast.info(`${[pub.firstName, pub.middleName, pub.lastName].filter(Boolean).join(' ')} é pioneiro regular — lembre-se de preencher horas e estudos no relatório completo!`, { duration: 5000 });
-      } else {
-        toast.success(`${[pub?.firstName, pub?.middleName, pub?.lastName].filter(Boolean).join(' ')} lançado com participação!`);
+  /** Card por grupo: quanto já relatou e quanto falta no mês selecionado. */
+  const groupCards = groups
+    .map((group) => {
+      const groupPublishers = activePublishers.filter((p) => p.groupId === group.id);
+      const missing = groupPublishers.filter((p) => missingReports.has(p.id));
+      const sup = publishers.find(
+        (p) => p.groupId === group.id && p.designations?.includes('Serviço de campo::Super. de Grupo'),
+      );
+      return {
+        group,
+        total: groupPublishers.length,
+        reported: groupPublishers.length - missing.length,
+        missing,
+        sup,
+      };
+    })
+    .sort((a, b) => a.group.name.localeCompare(b.group.name));
+  const ungroupedPublishers = activePublishers.filter(
+    (p) => !p.groupId || !ungroupedIds.includes(p.groupId),
+  );
+  const ungroupedCard = ungroupedPublishers.length
+    ? {
+        group: { id: '', name: 'Sem grupo' },
+        total: ungroupedPublishers.length,
+        reported: ungroupedPublishers.filter((p) => !missingReports.has(p.id)).length,
+        missing: ungroupedPublishers.filter((p) => missingReports.has(p.id)),
+        sup: undefined as PublisherSummary | undefined,
       }
-    } catch (error) {
-      console.error("Quick checkin error:", error);
-      toast.error("Erro ao lançar participação.");
-    } finally {
-      setCheckingIn(prev => {
-        const next = new Set(prev);
-        next.delete(publisherId);
-        return next;
-      });
-    }
-  }, [user, selectedMonthId, publishers, prevMonth]);
+    : null;
+  const cards = ungroupedCard ? [...groupCards, ungroupedCard] : groupCards;
 
   return (
     <div className="space-y-8">
@@ -673,74 +659,89 @@ export function Dashboard({ onNavigate }: DashboardProps) {
             <p className="text-[10px] font-bold text-amber-400">Prazo para lançamento dos relatórios de campo: <span className="text-white">dia 20 de cada mês</span></p>
           </div>
           <CardContent className="p-4 sm:p-5">
-            {missingReports.size === 0 ? (
+            {cards.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-10 text-center">
                 <div className="h-12 w-12 rounded-full bg-emerald-500/10 flex items-center justify-center mb-3">
                   <FileText className="h-6 w-6 text-emerald-400" />
                 </div>
-                <p className="text-[13px] font-medium text-emerald-400">Todos os relatórios estão em dia!</p>
-                <p className="text-[11px] text-[#64748B] mt-1">Nenhum publicador pendente neste mês.</p>
+                <p className="text-[13px] font-medium text-emerald-400">Nenhum grupo cadastrado.</p>
+                <p className="text-[11px] text-[#64748B] mt-1">Os cards aparecem aqui quando houver grupos.</p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {publishersByGroup
-                  .filter(({ publishers: pubs }) => pubs.length > 0)
-                  .map(({ group, publishers: pubs }) => {
-                    const sup = publishers.find(p => p.groupId === group.id && p.designations?.includes("Serviço de campo::Super. de Grupo"));
-                    const supPhone = sup?.phone?.replace(/\D/g, '') || '';
-                    const message = encodeURIComponent(
-                      `Olá, segue a lista de publicadores do grupo ${group.name} que ainda não lançaram o relatório de campo de ${selectedMonthId ? getMonthLabel(selectedMonthId) : currentMonthLabel}:\n\n` +
-                      pubs.map(p => `• ${[p.firstName, p.middleName, p.lastName].filter(Boolean).join(' ')}`).join('\n') +
-                      `\n\nPor favor, nos ajudem a regularizar esses relatórios. Obrigado!`
-                    );
-                    const waLink = supPhone ? `https://wa.me/55${supPhone}?text=${message}` : '#';
-                    return (
-                      <div key={group.id} className="space-y-2">
-                        <div className="flex items-center justify-between border-b border-[#1E293B]/50 pb-1.5">
-                          <h4 className="text-[11px] font-bold text-[#94A3B8] uppercase tracking-wider">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                {cards.map(({ group, total, reported, missing, sup }) => {
+                  const supFullName = sup
+                    ? [sup.firstName, sup.middleName, sup.lastName].filter(Boolean).join(' ')
+                    : '';
+                  const supPhone = sup?.phone?.replace(/\D/g, '') || '';
+                  const monthLabel = selectedMonthId ? getMonthLabel(selectedMonthId) : currentMonthLabel;
+                  const missingNames = missing.map(p =>
+                    [p.firstName, p.middleName, p.lastName].filter(Boolean).join(' ')
+                  );
+                  const message = encodeURIComponent(
+                    `Olá${supFullName ? `, ${supFullName.split(' ')[0]}` : ''}! Segue a lista de publicadores do grupo ${group.name} que ainda não lançaram o relatório de campo de ${monthLabel}:\n\n` +
+                    (missingNames.length ? missingNames.map(n => `• ${n}`).join('\n') : '• Todos em dia.') +
+                    `\n\nPor favor, nos ajudem a regularizar esses relatórios. Obrigado!`
+                  );
+                  const waLink = supPhone ? `https://wa.me/55${supPhone}?text=${message}` : '';
+                  const openGroup = () => onNavigate('field', { groupId: group.id });
+                  const ok = missing.length === 0;
+                  return (
+                    <div
+                      key={group.id || 'sem-grupo'}
+                      role="button"
+                      tabIndex={0}
+                      onClick={openGroup}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openGroup();
+                        }
+                      }}
+                      className={cn(
+                        'group/card cursor-pointer rounded-xl border p-3 transition-all outline-none',
+                        ok
+                          ? 'border-emerald-500/20 bg-emerald-500/[0.03] hover:border-emerald-500/50 focus-visible:border-emerald-500/60'
+                          : 'border-[#1E293B] bg-[#1E293B]/20 hover:border-[#0EA5E9]/60 hover:bg-[#1E293B]/40 focus-visible:border-[#0EA5E9]/60'
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h4 className="truncate text-[11px] font-bold uppercase tracking-wider text-white">
                             {group.name}
-                            <span className="ml-2 text-[10px] text-amber-400 font-black">({pubs.length})</span>
                           </h4>
-                          {supPhone && (
-                            <a
-                              href={waLink}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="flex items-center gap-1 text-[10px] font-bold text-emerald-400 hover:text-emerald-300 transition-colors shrink-0 ml-2"
-                              title={`Enviar WhatsApp para ${[sup?.firstName, sup?.middleName, sup?.lastName].filter(Boolean).join(' ')}`}
-                            >
-                              <MessageSquare className="h-3 w-3" />
-                              {sup?.firstName}
-                            </a>
-                          )}
+                          <p className="mt-0.5 text-[10px] text-[#64748B]">{total} publicador(es)</p>
                         </div>
-                        <div className="space-y-1">
-                          {pubs.map(p => (
-                            <div key={p.id} className="flex items-center gap-2 px-2.5 py-1.5 bg-[#1E293B]/30 rounded-lg text-[11px] font-medium text-[#94A3B8] group hover:bg-[#1E293B]/50 transition-colors">
-                              <Checkbox
-                                id={`checkin-${p.id}`}
-                                checked={false}
-                                disabled={checkingIn.has(p.id)}
-                                onCheckedChange={() => handleQuickCheckin(p.id)}
-                                className="h-4 w-4 border-[#475569] data-[state=checked]:bg-emerald-500 data-[state=checked]:border-emerald-500 shrink-0"
-                              />
-                              {checkingIn.has(p.id) ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400 shrink-0" />
-                              ) : (
-                                <div className="h-5 w-5 rounded-md bg-amber-500/10 flex items-center justify-center text-[9px] font-bold text-amber-400 shrink-0">
-                                  {p.firstName?.charAt(0)?.toUpperCase() || '?'}
-                                </div>
-                              )}
-                              <span className="truncate flex-1">{[p.firstName, p.middleName, p.lastName].filter(Boolean).join(' ')}</span>
-                              {p.pioneerType === 'regular' && (
-                                <span className="text-[8px] font-bold text-emerald-500/70 uppercase tracking-wider shrink-0">P</span>
-                              )}
-                            </div>
-                          ))}
+                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#475569] transition-colors group-hover/card:text-[#0EA5E9]" />
+                      </div>
+                      <div className="mt-3 grid grid-cols-2 gap-2">
+                        <div className="rounded-lg bg-[#0B1220] px-2 py-1.5">
+                          <p className="text-[9px] font-bold uppercase tracking-wider text-[#64748B]">Relataram</p>
+                          <p className="text-[15px] font-bold leading-tight text-emerald-400">{reported}</p>
+                        </div>
+                        <div className={cn('rounded-lg px-2 py-1.5', ok ? 'bg-[#0B1220]' : 'bg-amber-500/10')}>
+                          <p className="text-[9px] font-bold uppercase tracking-wider text-[#64748B]">Falta relatar</p>
+                          <p className={cn('text-[15px] font-bold leading-tight', ok ? 'text-[#64748B]' : 'text-amber-400')}>
+                            {missing.length}
+                          </p>
                         </div>
                       </div>
-                    );
-                  })}
+                      {supPhone && (
+                        <a
+                          href={waLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="mt-2 flex items-center gap-1.5 rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-2 py-1.5 text-[10px] font-bold text-emerald-300 transition-colors hover:bg-emerald-500/20"
+                          title={`Enviar WhatsApp para ${supFullName || 'super. de grupo'}`}
+                        >
+                          <MessageSquare className="h-3 w-3 shrink-0" />
+                          <span className="truncate">Enviar p/ super. de grupo {supFullName || ''}</span>
+                        </a>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </CardContent>

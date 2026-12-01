@@ -32,9 +32,13 @@ export default function Home() {
   const [pendingTab, setPendingTab] = useState<string | null>(null);
   const [showNavConfirm, setShowNavConfirm] = useState(false);
   const [fieldDirty, setFieldDirty] = useState(false);
+  const [fieldGroupTarget, setFieldGroupTarget] = useState<{ id: string; at: number } | null>(null);
 
-  const handleNavigate = useCallback((tab: string) => {
+  const handleNavigate = useCallback((tab: string, options?: { groupId?: string }) => {
     setMobileMenuOpen(false);
+    if (options?.groupId !== undefined && tab === 'field') {
+      setFieldGroupTarget({ id: options.groupId, at: Date.now() });
+    }
     if (activeTab === 'field' && tab !== 'field' && fieldDirty) {
       setPendingTab(tab);
       setShowNavConfirm(true);
@@ -98,7 +102,7 @@ export default function Home() {
         <div className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8">
         <div className="max-w-7xl mx-auto w-full min-h-0 space-y-6">
           {activeTab === 'dashboard' && (
-            <Dashboard onNavigate={setActiveTab} />
+            <Dashboard onNavigate={handleNavigate} />
           )}
           {activeTab === 'publishers' && <PublishersView />}
           {activeTab === 'congregation' && <CongregationView />}
@@ -106,7 +110,7 @@ export default function Home() {
           {activeTab === 'midweek' && <MidweekView />}
           {activeTab === 'weekend' && <WeekendView />}
           {activeTab === 'attendance' && <AttendanceView />}
-          {activeTab === 'field' && <FieldReportView onDirtyChange={setFieldDirty} />}
+          {activeTab === 'field' && <FieldReportView onDirtyChange={setFieldDirty} openGroup={fieldGroupTarget} />}
           {activeTab === 'service' && <ServiceView onDirtyChange={setFieldDirty} />}
           {activeTab === 'territories' && <TerritoriesView />}
           {activeTab === 'public_witness' && <PublicWitnessView />}

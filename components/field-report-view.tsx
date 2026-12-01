@@ -39,9 +39,11 @@ interface FieldReportEntry {
 
 interface FieldReportViewProps {
   onDirtyChange?: (dirty: boolean) => void;
+  /** Grupo pedido por outra tela (card do dashboard). `at` força reaplicar o mesmo grupo. */
+  openGroup?: { id: string; at: number } | null;
 }
 
-export function FieldReportView({ onDirtyChange }: FieldReportViewProps) {
+export function FieldReportView({ onDirtyChange, openGroup }: FieldReportViewProps) {
   const { user } = useAuth();
   const [publishers, setPublishers] = useState<PublisherSummary[]>([]);
   const [reports, setReports] = useState<Record<string, FieldReportEntry>>({});
@@ -53,6 +55,12 @@ export function FieldReportView({ onDirtyChange }: FieldReportViewProps) {
   const [search, setSearch] = useState('');
   const [pendingMonth, setPendingMonth] = useState<number | null>(null);
   const [pendingYear, setPendingYear] = useState<number | null>(null);
+
+  // Card do dashboard: abre a lista já filtrada no grupo escolhido.
+  useEffect(() => {
+    if (!openGroup) return;
+    setSelectedGroup(openGroup.id || 'all');
+  }, [openGroup?.at, openGroup?.id]);
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
 
   const now = new Date();
@@ -278,10 +286,12 @@ export function FieldReportView({ onDirtyChange }: FieldReportViewProps) {
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto pr-2 scrollbar-thin min-h-0">
-        <div className="bg-[#0B1220]/70 border border-[#1E293B]/60 rounded-2xl overflow-hidden min-w-[700px]">
-          {/* Cabeçalho */}
-          <div className="flex border-b border-[#1E293B]/60 bg-[#1E293B]/20">
+      {/* Sem scroll próprio: quem rola é a página. Assim o cabeçalho sticky
+          gruda no topo de verdade (um overflow aqui virava scrollport sem scroll). */}
+      <div className="min-h-0">
+        <div className="bg-[#0B1220]/70 border border-[#1E293B]/60 rounded-2xl min-w-[700px]">
+          {/* Cabeçalho fixo: a lista corre por baixo dele até o fim do scroll */}
+          <div className="sticky top-0 z-10 flex rounded-t-2xl border-b border-[#1E293B] bg-[#0F172A] shadow-[0_2px_8px_rgba(2,6,23,0.6)]">
             <div className="w-[260px] shrink-0 p-3">
               <span className="text-[9px] font-black text-[#64748B] uppercase tracking-widest">Publicador</span>
             </div>
