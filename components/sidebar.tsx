@@ -15,7 +15,8 @@ import {
   Briefcase,
   ClipboardList,
   Map,
-  Bus
+  Bus,
+  Mic
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/components/auth-provider';
@@ -43,6 +44,7 @@ export function Sidebar({ activeTab, onNavigate, isMobileOpen, onMobileClose }: 
     { title: 'REUNIÕES', items: [
       { id: 'midweek', label: 'Meio de semana', icon: Calendar },
       { id: 'weekend', label: 'Fim de semana', icon: Calendar },
+      { id: 'speakers', label: 'Arranjo de Oradores', icon: Mic },
       { id: 'attendance', label: 'Assistência', icon: BarChart3 },
     ]},
     { title: 'RELATÓRIOS', items: [

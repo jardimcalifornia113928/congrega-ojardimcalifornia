@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import { useAuth } from '@/components/auth-provider';
 import { LogIn, Loader2, Menu, X } from 'lucide-react';
@@ -14,6 +14,7 @@ const CongregationView = dynamic(() => import('@/components/congregation-view').
 const GroupsView = dynamic(() => import('@/components/groups-view').then(m => ({ default: m.GroupsView })), { ssr: false });
 const MidweekView = dynamic(() => import('@/components/midweek-view').then(m => ({ default: m.MidweekView })), { ssr: false });
 const WeekendView = dynamic(() => import('@/components/weekend-view').then(m => ({ default: m.WeekendView })), { ssr: false });
+const SpeakerArrangementView = dynamic(() => import('@/components/speaker-arrangement-view').then(m => ({ default: m.SpeakerArrangementView })), { ssr: false });
 const FieldReportView = dynamic(() => import('@/components/field-report-view').then(m => ({ default: m.FieldReportView })), { ssr: false });
 const ServiceView = dynamic(() => import('@/components/service-view').then(m => ({ default: m.ServiceView })), { ssr: false });
 const TerritoriesView = dynamic(() => import('@/components/territories-view').then(m => ({ default: m.TerritoriesView })), { ssr: false });
@@ -33,6 +34,18 @@ export default function Home() {
   const [showNavConfirm, setShowNavConfirm] = useState(false);
   const [fieldDirty, setFieldDirty] = useState(false);
   const [fieldGroupTarget, setFieldGroupTarget] = useState<{ id: string; at: number } | null>(null);
+
+  // Permite abrir a aba direto pela URL (ex.: tarefa agendada abrindo
+  // /?tab=speakers na segunda-feira para lembrar das confirmações).
+  useEffect(() => {
+    const allowed = [
+      'dashboard', 'publishers', 'congregation', 'groups', 'midweek', 'weekend',
+      'speakers', 'attendance', 'field', 'service', 'territories', 'public_witness',
+      'bus', 'prints', 'cleaning', 'settings', 'users',
+    ];
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    if (tab && allowed.includes(tab)) setActiveTab(tab);
+  }, []);
 
   const handleNavigate = useCallback((tab: string, options?: { groupId?: string }) => {
     setMobileMenuOpen(false);
@@ -109,6 +122,7 @@ export default function Home() {
           {activeTab === 'groups' && <GroupsView />}
           {activeTab === 'midweek' && <MidweekView />}
           {activeTab === 'weekend' && <WeekendView />}
+          {activeTab === 'speakers' && <SpeakerArrangementView />}
           {activeTab === 'attendance' && <AttendanceView />}
           {activeTab === 'field' && <FieldReportView onDirtyChange={setFieldDirty} openGroup={fieldGroupTarget} />}
           {activeTab === 'service' && <ServiceView onDirtyChange={setFieldDirty} />}

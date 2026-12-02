@@ -19,10 +19,68 @@ import { useAuth } from '@/components/auth-provider';
 import { handleFirestoreError, OperationType } from '@/lib/firebase-utils';
 import { mergeSuperintendent } from '@/lib/superintendent';
 import { PublisherInput } from '@/components/ui/publisher-input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { collection, doc, getDoc, onSnapshot, setDoc, query } from 'firebase/firestore';
 import { toast } from 'sonner';
 import { MeetingPreviewModal, MidweekPreviewData, WeekendPreviewData } from '@/components/meeting-preview-modal';
 import { SchoolPreviewModal } from '@/components/school-preview-modal';
+
+// Temas das partes de "Faça seu melhor no ministério". O prefixo é o número da
+// parte na apostila (04 a 07) e o texto tem que continuar igual ao já salvo.
+const MINISTRY_PART_THEMES = [
+  'Iniciando conversas',
+  'Cultivando interesse',
+  'Explicando suas crenças',
+  'Fazendo discipulos',
+  'Estudo Biblico',
+  'Discurso',
+  'O que você diria',
+];
+
+function PartThemeSelect({
+  prefix,
+  value,
+  onChange,
+}: {
+  prefix: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const options = MINISTRY_PART_THEMES.map((theme) => `${prefix} - ${theme}`);
+  return (
+    <Select
+      value={value || '__none__'}
+      onValueChange={(next) =>
+        onChange(!next || next === '__none__' ? '' : String(next))
+      }
+    >
+      <SelectTrigger className="print:hidden h-10 w-full rounded-lg border-[#1E293B]/50 bg-[#0F172A] px-3 text-xs font-medium text-white">
+        <SelectValue>
+          {(selected) =>
+            !selected || selected === '__none__' ? 'Selecionar' : String(selected)
+          }
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="__none__">Selecionar</SelectItem>
+        {value && !options.includes(value) && (
+          <SelectItem value={value}>{value}</SelectItem>
+        )}
+        {options.map((theme) => (
+          <SelectItem key={theme} value={theme}>
+            {theme}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
 
 // ==========================================
 // MAIN MIDWEEK VIEW COMPONENT
@@ -493,10 +551,10 @@ export function MidweekView() {
       <div className="flex-1 overflow-auto pr-2 space-y-6" ref={contentRef}>
 
         {/* Header (Não imprime no papel) */}
-        <div className="flex justify-between items-end shrink-0 no-print">
-          <div>
+        <div className="flex flex-col gap-4 shrink-0 no-print xl:flex-row xl:items-end xl:justify-between">
+          <div className="min-w-0">
             <h1 className="text-2xl font-black text-white tracking-tight mb-1">Reunião de meio de semana</h1>
-            <div className="flex items-center gap-3 mt-1.5">
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 sm:gap-3">
               <Button
                 variant="outline"
                 size="icon"
@@ -524,26 +582,32 @@ export function MidweekView() {
 
               {/* Saved weeks dropdown */}
               {savedWeeks.length > 0 && (
-                <select
-                  value=""
-                  onChange={(e) => {
-                    if (e.target.value) {
-                      const parts = e.target.value.split('-');
-                      setSelectedDate(new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2])));
-                    }
+                <Select
+                  value="__none__"
+                  onValueChange={(value) => {
+                    if (!value || value === '__none__') return;
+                    const parts = String(value).split('-');
+                    setSelectedDate(
+                      new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])),
+                    );
                   }}
-                  className="bg-[#1E293B]/40 border border-[#1E293B]/50 text-white text-xs rounded-lg px-2 py-1.5 h-8 focus:outline-none focus:border-[#0EA5E9] cursor-pointer"
                 >
-                  <option value="">Semanas salvas</option>
-                  {savedWeeks.map(w => (
-                    <option key={w} value={w}>{w}</option>
-                  ))}
-                </select>
+                  <SelectTrigger className="h-8 w-[150px] border-[#1E293B]/50 bg-[#1E293B]/40 text-xs font-bold text-white">
+                    <SelectValue>Semanas salvas</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {savedWeeks.map((w) => (
+                      <SelectItem key={w} value={w}>
+                        {w.split('-').reverse().join('/')}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               )}
             </div>
           </div>
 
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-2 sm:gap-3">
             <Button
               onClick={loadSchool}
               variant="outline"
@@ -708,20 +772,11 @@ export function MidweekView() {
                   <div className="hidden print:block text-xs text-black border-b border-gray-300 pb-1 min-h-[18px]">
                     {meetingData.part1Theme || "—"}
                   </div>
-                  <select
+                  <PartThemeSelect
+                    prefix="04"
                     value={meetingData.part1Theme}
-                    onChange={(e) => updateField("part1Theme", e.target.value)}
-                    className="print:hidden w-full bg-[#0F172A] border border-[#1E293B]/50 focus:border-[#0EA5E9] text-white rounded-lg px-3 py-1.5 h-10 text-xs focus:outline-none transition-all"
-                  >
-                    <option value="">Selecionar</option>
-                    <option value="04 - Iniciando conversas">04 - Iniciando conversas</option>
-                    <option value="04 - Cultivando interesse">04 - Cultivando interesse</option>
-                    <option value="04 - Explicando suas crenças">04 - Explicando suas crenças</option>
-                    <option value="04 - Fazendo discipulos">04 - Fazendo discipulos</option>
-                    <option value="04 - Estudo Biblico">04 - Estudo Biblico</option>
-                    <option value="04 - Discurso">04 - Discurso</option>
-                    <option value="04 - O que você diria">04 - O que você diria</option>
-                  </select>
+                    onChange={(val) => updateField("part1Theme", val)}
+                  />
                 </div>
                 <div className="w-full sm:w-72">
                   <PublisherInput
@@ -760,20 +815,11 @@ export function MidweekView() {
                   <div className="hidden print:block text-xs text-black border-b border-gray-300 pb-1 min-h-[18px]">
                     {meetingData.part2Theme || "—"}
                   </div>
-                  <select
+                  <PartThemeSelect
+                    prefix="05"
                     value={meetingData.part2Theme}
-                    onChange={(e) => updateField("part2Theme", e.target.value)}
-                    className="print:hidden w-full bg-[#0F172A] border border-[#1E293B]/50 focus:border-[#0EA5E9] text-white rounded-lg px-3 py-1.5 h-10 text-xs focus:outline-none transition-all"
-                  >
-                    <option value="">Selecionar</option>
-                    <option value="05 - Iniciando conversas">05 - Iniciando conversas</option>
-                    <option value="05 - Cultivando interesse">05 - Cultivando interesse</option>
-                    <option value="05 - Explicando suas crenças">05 - Explicando suas crenças</option>
-                    <option value="05 - Fazendo discipulos">05 - Fazendo discipulos</option>
-                    <option value="05 - Estudo Biblico">05 - Estudo Biblico</option>
-                    <option value="05 - Discurso">05 - Discurso</option>
-                    <option value="05 - O que você diria">05 - O que você diria</option>
-                  </select>
+                    onChange={(val) => updateField("part2Theme", val)}
+                  />
                 </div>
                 <div className="w-full sm:w-72">
                   <PublisherInput
@@ -812,20 +858,11 @@ export function MidweekView() {
                   <div className="hidden print:block text-xs text-black border-b border-gray-300 pb-1 min-h-[18px]">
                     {meetingData.part3Theme || "—"}
                   </div>
-                  <select
+                  <PartThemeSelect
+                    prefix="06"
                     value={meetingData.part3Theme}
-                    onChange={(e) => updateField("part3Theme", e.target.value)}
-                    className="print:hidden w-full bg-[#0F172A] border border-[#1E293B]/50 focus:border-[#0EA5E9] text-white rounded-lg px-3 py-1.5 h-10 text-xs focus:outline-none transition-all"
-                  >
-                    <option value="">Selecionar</option>
-                    <option value="06 - Iniciando conversas">06 - Iniciando conversas</option>
-                    <option value="06 - Cultivando interesse">06 - Cultivando interesse</option>
-                    <option value="06 - Explicando suas crenças">06 - Explicando suas crenças</option>
-                    <option value="06 - Fazendo discipulos">06 - Fazendo discipulos</option>
-                    <option value="06 - Estudo Biblico">06 - Estudo Biblico</option>
-                    <option value="06 - Discurso">06 - Discurso</option>
-                    <option value="06 - O que você diria">06 - O que você diria</option>
-                  </select>
+                    onChange={(val) => updateField("part3Theme", val)}
+                  />
                 </div>
                 <div className="w-full sm:w-72">
                   <PublisherInput
@@ -864,20 +901,11 @@ export function MidweekView() {
                   <div className="hidden print:block text-xs text-black border-b border-gray-300 pb-1 min-h-[18px]">
                     {meetingData.part4Theme || "—"}
                   </div>
-                  <select
+                  <PartThemeSelect
+                    prefix="07"
                     value={meetingData.part4Theme}
-                    onChange={(e) => updateField("part4Theme", e.target.value)}
-                    className="print:hidden w-full bg-[#0F172A] border border-[#1E293B]/50 focus:border-[#0EA5E9] text-white rounded-lg px-3 py-1.5 h-10 text-xs focus:outline-none transition-all"
-                  >
-                    <option value="">Selecionar</option>
-                    <option value="07 - Iniciando conversas">07 - Iniciando conversas</option>
-                    <option value="07 - Cultivando interesse">07 - Cultivando interesse</option>
-                    <option value="07 - Explicando suas crenças">07 - Explicando suas crenças</option>
-                    <option value="07 - Fazendo discipulos">07 - Fazendo discipulos</option>
-                    <option value="07 - Estudo Biblico">07 - Estudo Biblico</option>
-                    <option value="07 - Discurso">07 - Discurso</option>
-                    <option value="07 - O que você diria">07 - O que você diria</option>
-                  </select>
+                    onChange={(val) => updateField("part4Theme", val)}
+                  />
                 </div>
                 <div className="w-full sm:w-72">
                   <PublisherInput
@@ -1044,16 +1072,31 @@ export function MidweekView() {
                   </div>
                   <div className="flex flex-col sm:flex-row sm:items-center gap-2 py-1">
                     <span className="w-full sm:w-60 text-xs text-[#94A3B8] font-bold shrink-0 print:text-black">Superintendente</span>
-                    <select
-                      value={meetingData.superVisitSuperintendent}
-                      onChange={(e) => updateField("superVisitSuperintendent", e.target.value)}
-                      className="w-full bg-[#0F172A] border border-[#1E293B]/50 focus:border-[#0EA5E9] text-white rounded-lg px-3 py-1.5 h-10 text-xs focus:outline-none transition-all"
+                    <Select
+                      value={meetingData.superVisitSuperintendent || '__none__'}
+                      onValueChange={(value) =>
+                        updateField(
+                          'superVisitSuperintendent',
+                          !value || value === '__none__' ? '' : String(value),
+                        )
+                      }
                     >
-                      <option value="">Selecionar...</option>
-                      {superintendentName && (
-                        <option value={superintendentName}>{superintendentName}</option>
-                      )}
-                    </select>
+                      <SelectTrigger className="h-10 w-full rounded-lg border-[#1E293B]/50 bg-[#0F172A] px-3 text-xs font-medium text-white">
+                        <SelectValue>
+                          {(value) =>
+                            !value || value === '__none__' ? 'Selecionar...' : String(value)
+                          }
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">Selecionar...</SelectItem>
+                        {superintendentName && (
+                          <SelectItem value={superintendentName}>
+                            {superintendentName}
+                          </SelectItem>
+                        )}
+                      </SelectContent>
+                    </Select>
                   </div>
                 </div>
               </div>

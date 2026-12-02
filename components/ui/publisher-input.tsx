@@ -89,7 +89,25 @@ function PublisherInputBase({
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
     setSearch(val);
-    onChange(val);
+    // Digitar serve só para filtrar. O valor salvo só muda ao escolher alguém
+    // da lista — texto livre não é aceito. Campo vazio limpa a designação.
+    if (val === '') onChange('');
+  };
+
+  const nameOf = (p: any) =>
+    [p.firstName, p.middleName, p.lastName].filter(Boolean).join(' ');
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const exact = filteredPubs.find((p) => nameOf(p) === search);
+      const target = exact ?? (filteredPubs.length === 1 ? filteredPubs[0] : null);
+      if (target) handleSelect(nameOf(target));
+    }
+    if (e.key === 'Escape') {
+      setIsOpen(false);
+      setSearch(value);
+    }
   };
 
   return (
@@ -101,8 +119,11 @@ function PublisherInputBase({
         type="text"
         value={search}
         onChange={handleInputChange}
+        onKeyDown={handleKeyDown}
         onFocus={() => setIsOpen(true)}
         placeholder={placeholder}
+        autoComplete="off"
+        spellCheck={false}
         className="print:hidden w-full bg-[#1E293B]/20 border border-[#1E293B]/50 hover:border-[#1E293B] focus:border-[#0EA5E9] text-white rounded-lg px-3 py-1.5 h-10 text-xs focus:outline-none transition-all"
       />
       {isOpen && filteredPubs.length > 0 && (
@@ -123,6 +144,11 @@ function PublisherInputBase({
               );
             })}
           </div>
+        </div>
+      )}
+      {isOpen && filteredPubs.length === 0 && search.trim() !== '' && (
+        <div className="absolute z-50 w-full mt-1 bg-[#0F172A] border border-[#1E293B] rounded-xl shadow-xl px-3 py-2 text-[11px] font-bold text-[#64748B]">
+          Nenhum designado encontrado. Escolha um nome da lista.
         </div>
       )}
     </div>
